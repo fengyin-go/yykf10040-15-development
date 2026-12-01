@@ -71,6 +71,44 @@ npm run dev
 | 整改记录 | `rectify` | 整改记录 | 整改事项、责任班组、整改期限 |
 | 竣工移交 | `completion` | 竣工移交 | 移交项目、移交日期、接收单位 |
 
+## 批次撤件与补证复审（T81/T82/T83 场景）
+
+检测报告支持在列表中**多选同批问题报告一次提交批次撤件**，生成给竣工移交继续办理的
+「检测撤件处置回执」。领域逻辑在 `backend/app/services/withdrawal.py`，
+专用接口前缀 `/api/withdrawal`（先于通用资源路由注册），前端在检测报告页提供
+多选与「批次撤件」按钮，并在检测报告、竣工移交两页挂载
+`frontend/src/components/WithdrawalPanel.vue` 排班/回执控制台。
+
+场景种子：T81（甲分区，错页已核定→当场撤件生效，替代原件已交齐）、
+T82（乙分区，原纸件在途→待复核员纸件复验，现有送审仍有效）、
+T83（丙分区，不勾选、照常使用）；本班唯一现场核证时段 `HD-SLOT-01`。
+
+关键规则：
+
+- 批量提交返回逐项处置回执；重复提交同一报告集合只回查已有处置，不重发补证责任。
+- 排班时齐件的 T81 先落位为「待确认」复审安排，竣工移交凭回执确认后成为唯一
+  **可执行安排**；T82 只登记**时段暂留**（非可执行、无核证结果、不提前撤件）。
+- T82 纸件复验「应撤」→ T82 生效并向乙分区派第 2 轮补证；T81 核证完成后时段
+  **串行接续**给 T82；复验「不应撤」→ T82 保持有效、不派补证，暂留**释放给能办的分区**。
+- 同一时段任何时候至多一份可执行复审安排（服务端事务内不变量校验 + 接续守卫）。
+- 竣工移交只对「实际撤件且引用过该版报告」的分区派补证并同步本批办理列表；
+  已办移交的原材料、审核轮次与后来撤件理由全程留痕。
+
+接口：`GET /api/withdrawal/state`、`GET /api/withdrawal/receipts/{回执号}`、
+`POST /api/withdrawal/batches`、
+`POST /api/withdrawal/supplements/{编号}/submit`、`POST /api/withdrawal/schedules`、
+`POST /api/withdrawal/completion/applications`、
+`POST /api/withdrawal/reports/{编号}/paper-review`、
+`POST /api/withdrawal/arrangements/{id}/verify`、
+`POST /api/withdrawal/slots/{id}/advance`。
+
+端到端验收（两条纸件分支各起全新服务与数据库，140 项断言全部通过）：
+
+```bash
+python3 /workspace/verify/run_scenario.py --branch both
+# 报告与轨迹：/workspace/verify/VERIFICATION_REPORT.md、trace-upheld.json、trace-rejected.json
+```
+
 ## 约定
 
 - 全部模块共享`frontend/src/views/WorkbenchView.vue|tsx`和一套资源路由。
